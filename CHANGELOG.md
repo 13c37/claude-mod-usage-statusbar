@@ -4,6 +4,10 @@ English | [简体中文](CHANGELOG.zh-CN.md)
 
 Every release is also on the [GitHub releases page](https://github.com/shiqkuangsan/claude-mod-usage-statusbar/releases). Update an installed copy with `claude plugin update usage-rings@claude-mod-usage-statusbar`, then `/reload-plugins` or a new session.
 
+## 0.9.1 (2026-12-23)
+
+- fixed: the 5h, 7d and per-model rings of an idle session stayed at that session's own last reading. every open session now picks up the newest reading within a minute, and a session never overwrites it with an older one of its own.
+
 ## 0.9.0 (2026-11-30)
 
 - **`/rings` lists its subcommands as you type** (terminal only: the desktop app's prompt box does not offer a mod's suggestions): as `/rings` is typed (from `/rin`), and again as a subcommand's first letters are typed after it, the typeahead shows each subcommand with what it does; once one is chosen, it lists the values it takes (`tiles`/`minimal`, the parts, the themes, the color slots), in the band's language.

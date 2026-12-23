@@ -456,6 +456,42 @@ test('a fresh session shows the last limits saved as stale until its own reading
   await fresh.unmount()
 })
 
+test('an idle session follows the limits other sessions save, and never puts its old reading back', async ($, on) => {
+  const store = new Map<string, unknown>()
+  const { clock, spend } = await ledgerSession($, on, store, { startedAt: NOW, usdAtStart: 0 })
+  const fiveHour = async () => {
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const svg = await svgOf(band, '5h')
+    await band.unmount()
+    return svg
+  }
+  await spend(1)
+  expect(await fiveHour()).toContain('60%</text>')
+
+  // Another session responds; this one shows its reading at the next minute tick, as live.
+  const newer = LIMITS.map(l => (l.kind === 'five_hour' ? { ...l, percentUsed: 72 } : l))
+  store.set('limits', newer)
+  await clock.advance(60_000)
+  expect(await fiveHour()).toContain('72%</text>')
+  expect(await fiveHour()).toContain('class="hit"')
+
+  // A measure that repeats this session's old reading changes neither the band nor the store.
+  await spend(1.5)
+  expect(await fiveHour()).toContain('72%</text>')
+  expect(store.get('limits')).toEqual(newer)
+
+  // A new reading of its own does both.
+  const own = LIMITS.map(l => (l.kind === 'five_hour' ? { ...l, percentUsed: 75 } : l))
+  await $.session.measure({
+    context: { window: 1000000, tokens: 1000, percent: 0.1 },
+    rateLimits: own,
+    cost: { usd: 2 },
+    changed: ['rateLimits', 'cost'],
+  })
+  expect(await fiveHour()).toContain('75%</text>')
+  expect(store.get('limits')).toEqual(own)
+})
+
 test('a short arc still gives the pointer a band of at least 8% of the way round', async ($, on) => {
   await start($, on)
   await $.session.measure({

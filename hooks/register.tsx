@@ -695,6 +695,19 @@ async function pruneLedger($: EngineInterface) {
   if (legacy !== undefined && !(isLedger(legacy) && legacy.month === month)) await $.store.delete(LEDGER)
 }
 
+const sameLimits = (a: Limit[] | undefined, b: Limit[]) =>
+  a !== undefined &&
+  a.length === b.length &&
+  a.every((l, i) => l.kind === b[i]?.kind && l.percentUsed === b[i]?.percentUsed && l.resetsAt === b[i]?.resetsAt)
+
+// The plan limits are the account's, but a session only hears of them with its own responses: take
+// the reading saved last, by whichever session responded last.
+async function refreshLimits($: EngineInterface) {
+  const saved = await $.store.get(LIMITS)
+  if (!isLimitList(saved) || saved.length === 0) return
+  await update($, snapshot, s => (s === null || sameLimits(s.limits, saved) ? s : { ...s, limits: saved }))
+}
+
 // The auto-compact window and threshold, as /context reports them; the summary breakdown is
 // estimated locally and sends no request. Read on start, once a minute, and when the model's
 // window changes, since none of them moves within a model.
@@ -884,6 +897,7 @@ export const register: Register = on => {
 
     const usage = await $.session.usage()
     const snap = toSnapshot(usage)
+    snap.ownLimits = snap.limits
     // A fresh session has no rate-limit reading until its first response: show the last one saved,
     // marked stale, since any session may have saved it, signed in to any account.
     if (snap.limits.length === 0) {
@@ -894,6 +908,7 @@ export const register: Register = on => {
       }
     }
     await update($, snapshot, () => snap)
+    await refreshLimits($)
     await measureCompaction($)
 
     // What it had cost when the mod first saw it: where a session begun on an earlier day counts from.
@@ -910,11 +925,12 @@ export const register: Register = on => {
     const where: StartSurface = e.surface === 'terminal' ? 'terminal' : 'desktop'
     await update($, isHidden, h => h ?? !stored.startShown[where])
 
-    // Once a minute: redraw so the reset countdowns stay current, and pick up other sessions' spend.
+    // Once a minute: redraw so the reset countdowns stay current, and pick up other sessions' spend and limits.
     tick?.cancel()
     tick = $.clock.every(60_000, () => {
       void update($, minute, n => n + 1)
       void refreshLedger($)
+      void refreshLimits($)
       void measureCompaction($)
     })
 
@@ -929,7 +945,11 @@ export const register: Register = on => {
       compactWindow: prev?.compactWindow,
       compactAt: prev?.compactAt,
     }
-    if (snap.limits.length > 0) await $.store.set(LIMITS, snap.limits)
+    // Only a reading this session has not reported before is news: a measure for another reason
+    // repeats the old one, which must not replace a newer one from another session.
+    const isNews = snap.limits.length > 0 && !sameLimits(prev?.ownLimits, snap.limits)
+    snap.ownLimits = isNews ? snap.limits : prev?.ownLimits
+    if (isNews) await $.store.set(LIMITS, snap.limits)
     else {
       snap.limits = prev?.limits ?? []
       snap.isLimitsStale = prev?.isLimitsStale

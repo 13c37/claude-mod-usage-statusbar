@@ -6,6 +6,8 @@ English | [简体中文](README.zh-CN.md)
 
 ![usage-rings in the Claude desktop app](docs/screenshot.png)
 
+> fork of [shiqkuangsan/claude-mod-usage-statusbar](https://github.com/shiqkuangsan/claude-mod-usage-statusbar): idle sessions keep their 5h and 7d rings current.
+
 > Early version: the layout and what the band shows are still evolving.
 
 A Claude Code mod that keeps a usage band above the prompt, drawn as ring gauges with the percentage inside:
@@ -60,27 +62,27 @@ Settings are kept in Claude Code's plugin storage and shared by every session; a
 At the prompt of a Claude Code terminal session:
 
 ```
-/plugin install usage-rings --marketplace shiqkuangsan/claude-mod-usage-statusbar
+/plugin install usage-rings --marketplace 13c37/claude-mod-usage-statusbar
 ```
 
 From a shell:
 
 ```
-claude plugin install usage-rings --marketplace shiqkuangsan/claude-mod-usage-statusbar
+claude plugin install usage-rings --marketplace 13c37/claude-mod-usage-statusbar
 ```
 
-In the Claude desktop app, where `/plugin` does not run: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `shiqkuangsan/claude-mod-usage-statusbar`, then **Add plugin**.
+In the Claude desktop app, where `/plugin` does not run: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `13c37/claude-mod-usage-statusbar`, then **Add plugin**.
 
 Requires Claude Code 2.1.287 or later.
 
 ## Notes
 
 - Everything shown comes from the usage figures Claude Code reports to the mod. It makes no network calls and reads no files.
-- Day and month spend are summed by the mod itself across sessions, using Claude Code's plugin storage. A session begun today (or this month) counts from its first message for today (or this month), even when the mod loaded later; one begun earlier counts from when the mod first saw it in that day (or month). Days before the install are not counted. With several sessions open, each band picks up the others' spend within a minute.
+- Day and month spend are summed by the mod itself across sessions, using Claude Code's plugin storage. A session begun today (or this month) counts from its first message for today (or this month), even when the mod loaded later; one begun earlier counts from when the mod first saw it in that day (or month). Days before the install are not counted. With several sessions open, each band picks up the others' spend and rate-limit readings within a minute.
 - The live speed is an estimate from the characters streamed (about four per token, one per CJK character); thinking the interface does not show is not counted until the response ends. The figure after a response ends uses the token count the API reports. Subagents' responses are left out.
 - The forecast uses the average rate since the window began, and appears once 5% of the window has gone by.
 - A fresh session shows the last saved rate-limit reading until its first response arrives, grey and marked `last reading`, with no pace tick or forecast; context shows `–` until then.
-- The mod cannot tell Claude accounts apart: Claude Code tells a mod which account is signed in only when an organization's managed settings enable that mod. Sessions that share one config folder (`~/.claude`) share their totals and the saved rate-limit reading, whichever account each is signed in to. So with several accounts in the desktop app on one config folder, today's and this month's spend add up every account's. Session spend and the live 5h and 7d rings are the session's own account. To keep the totals apart, give each account its own `CLAUDE_CONFIG_DIR`; to see one session alone, `/rings scope session`.
+- The mod cannot tell Claude accounts apart: Claude Code tells a mod which account is signed in only when an organization's managed settings enable that mod. Sessions that share one config folder (`~/.claude`) share their totals and the saved rate-limit reading, whichever account each is signed in to. So with several accounts in the desktop app on one config folder, today's and this month's spend add up every account's. The 5h and 7d rings follow whichever session responded last, so they can show another account's limits; only session spend is always the session's own account. To keep the totals and limits apart, give each account its own `CLAUDE_CONFIG_DIR`; to see one session alone, `/rings scope session`.
 - With auto-compact off, or before the first reading of the auto-compact window, ctx measures against the model's window.
 
 ## License
