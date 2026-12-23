@@ -4,6 +4,10 @@
 
 每个版本也发布在 [GitHub releases 页面](https://github.com/shiqkuangsan/claude-mod-usage-statusbar/releases)。已安装的用户运行 `claude plugin update usage-rings@claude-mod-usage-statusbar` 更新，然后执行 `/reload-plugins` 或开新会话。
 
+## 0.9.1 (2026-12-23)
+
+- 修复：空闲会话的 5h、7d 和按模型的圆环一直停在该会话自己上次的读数。现在每个打开的会话都会在一分钟内显示最新读数，也不会再用自己的旧读数覆盖它。
+
 ## 0.9.0 (2026-11-30)
 
 - **输入 `/rings` 时列出子命令**（仅终端，桌面端的输入框不显示 mod 提供的补全）：输入 `/rings` 时（从 `/rin` 开始），以及在它后面输入子命令的开头字母时，补全列表会显示每个子命令和它的作用；选中一个后，再列出它能取的值（`tiles`/`minimal`、各个组件、主题、颜色槽），说明文字跟随面板的语言。

@@ -11,6 +11,8 @@ export type Snapshot = {
   // Whether `limits` is the last reading saved, from any session (and so maybe another
   // account), until this session's first response reports its own.
   isLimitsStale?: boolean
+  // The last reading this session itself reported; `limits` may be a newer one from another session.
+  ownLimits?: Limit[]
   sessionUsd?: number
   startedAt?: number
 }
