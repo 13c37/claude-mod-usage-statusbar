@@ -574,3 +574,28 @@ test('typing /rings offers its subcommands, then the values each takes', async (
   await $.command.run(rings('lang zh'))
   expect((await at('/rings l')).slice(1)).toEqual([{ text: 'lang', label: 'lang en|zh', description: '切换英文或中文' }])
 })
+
+test('narrow: the rings keep a row and spend shares one line under them', async ($, on) => {
+  await start($, on)
+  const at = (bodyColumns: number) =>
+    $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns }, surface: 'desktop' })
+  const line = '$15.24 session · today $15.24 · mo $15.24'
+
+  // A side panel is open: every ring stays, with its second line.
+  const narrow = await at(48)
+  expect(await ringCount(narrow)).toBe(4)
+  expect((await narrow.find({ type: 'Text', text: '4h22m' }))?.text).toBe('4h22m')
+  expect((await narrow.find({ type: 'Text', text: line }))?.text).toBe(line)
+  expect(await colorOf(narrow, '$15.24')).toBe('#22c55e')
+
+  // Room for one row, or a width the app has not measured yet: the tiles.
+  for (const columns of [200, 1]) {
+    const wide = await at(columns)
+    expect(await wide.find({ type: 'Text', text: line })).toBe(undefined)
+    expect((await wide.find({ type: 'Text', text: 'all: today $15.24 · mo $15.24' }))?.text).toBeTruthy()
+  }
+
+  // Minimal is short enough to stay as it is.
+  await $.command.run(rings('mode minimal'))
+  expect(await (await at(48)).find({ type: 'Text', text: line })).toBe(undefined)
+})

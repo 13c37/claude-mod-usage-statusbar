@@ -4,6 +4,10 @@ English | [简体中文](CHANGELOG.zh-CN.md)
 
 Every release is also on the [GitHub releases page](https://github.com/shiqkuangsan/claude-mod-usage-statusbar/releases). Update an installed copy with `claude plugin update usage-rings@claude-mod-usage-statusbar`, then `/reload-plugins` or a new session.
 
+## 0.9.2 (2026-12-27)
+
+- fixed: with a side panel open the tiles no longer wrap into a second, misaligned row. when they do not fit on one row in the desktop app, the rings spread over the full width and spend and speed share one small line under them (`$28.73 session · today $100.86 · mo $469.13`, speed at the right). it follows the width live; the wide layout, `minimal` and the terminal are unchanged.
+
 ## 0.9.1 (2026-12-23)
 
 - fixed: the 5h, 7d and per-model rings of an idle session stayed at that session's own last reading. every open session now picks up the newest reading within a minute, and a session never overwrites it with an older one of its own.
