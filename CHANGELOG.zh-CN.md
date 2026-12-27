@@ -4,6 +4,10 @@
 
 每个版本也发布在 [GitHub releases 页面](https://github.com/shiqkuangsan/claude-mod-usage-statusbar/releases)。已安装的用户运行 `claude plugin update usage-rings@claude-mod-usage-statusbar` 更新，然后执行 `/reload-plugins` 或开新会话。
 
+## 0.9.2 (2026-12-27)
+
+- 修复：打开侧边栏后，小卡不再换行成错位的第二行。桌面端一行放不下时，圆环铺满整行，花费和速度合并为下方一行小字，速度靠右。布局随宽度实时变化；宽布局、`minimal` 和终端不变。
+
 ## 0.9.1 (2026-12-23)
 
 - 修复：空闲会话的 5h、7d 和按模型的圆环一直停在该会话自己上次的读数。现在每个打开的会话都会在一分钟内显示最新读数，也不会再用自己的旧读数覆盖它。

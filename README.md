@@ -28,7 +28,7 @@ In the desktop app, point at a ring's colored arc and the arc lifts and glows. A
 
 | Layout | What it looks like |
 | --- | --- |
-| `tiles` (default) | Each ring with a two-line label: the name, then the forecast when there is one, else the reset time. Spend and speed are a tile each: the first figure on top, the rest below. Sized to sit in one row beside the desktop prompt box. |
+| `tiles` (default) | Each ring with a two-line label: the name, then the forecast when there is one, else the reset time. Spend and speed are a tile each: the first figure on top, the rest below. Sized to sit in one row beside the desktop prompt box; when it does not fit (a side panel is open), the rings spread over the width and spend and speed share one small line under them. |
 | `minimal` | Rings and the leading spend and speed figures only. |
 
 ## Settings

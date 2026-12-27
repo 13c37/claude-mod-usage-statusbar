@@ -355,7 +355,7 @@ type Gauge = {
   about?: string
 }
 // One line of text on a tile; `color` marks the value that leads it.
-type Figure = { key: string; text: string; color?: string; isDim?: boolean; label?: string }
+type Figure = { key: string; text: string; color?: string; isDim?: boolean; label?: string; short?: string }
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -819,6 +819,15 @@ async function runCommand($: EngineInterface, args: string): Promise<string> {
 // Columns a monospace font gives the text: two for each wide (CJK) character.
 const widthOf = (text: string) =>
   [...text].reduce((n, c) => n + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/.test(c) ? 2 : 1), 0)
+
+// What the tiles come to on one row, in the code font's cells, which `bodyColumns` counts: a ring
+// with its gap, the app's narrower proportional letters at body and footnote size, and 3 a gap.
+const RING_COLUMNS = 6.5
+const tilesWidth = (tiles: { hasRing: boolean; title: string; below: string }[]) =>
+  tiles.reduce(
+    (sum, x) => sum + (x.hasRing ? RING_COLUMNS : 0) + Math.max(widthOf(x.title) * 0.95, widthOf(x.below) * 0.78),
+    3 * Math.max(0, tiles.length - 1),
+  )
 const padTo = (text: string, columns: number) => text + ' '.repeat(Math.max(0, columns - widthOf(text)))
 
 // Every subcommand by group, each with what it takes and what it does in two columns,
@@ -1251,7 +1260,12 @@ export const register: Register = on => {
     const dayUsd = totalsOf?.day === today ? totalsOf.dayUsd : 0
     const monthUsd = totalsOf?.month === today.slice(0, 7) ? totalsOf.monthUsd : 0
     const totals = [show.day ? w.today(money(dayUsd)) : '', show.month ? w.month(money(monthUsd)) : ''].filter(Boolean)
-    if (totals.length > 0) spend.push({ key: 'totals', text: w.totals(s.scope, totals.join(' · ')) })
+    if (totals.length > 0) spend.push({
+        key: 'totals',
+        text: w.totals(s.scope, totals.join(' · ')),
+        // Beside the session's own figure, "all" goes without saying.
+        short: s.scope === 'all' && show.session ? totals.join(' · ') : undefined,
+      })
     if (show.turn && spent.usd !== null && spent.startUsd !== null)
       spend.push({ key: 'turn', text: w.turn(money(Math.max(0, spent.usd - spent.startUsd))) })
     if (show.rate && hours > 1 / 60) spend.push({ key: 'rate', text: w.rate(money(sessionUsd / hours)) })
@@ -1273,38 +1287,83 @@ export const register: Register = on => {
     if (e.surface !== 'terminal' && 'Svg' in ui) {
       const { Svg } = ui
       const size = isMinimal ? 28 : 32
-      const band = (
-        <Box flexDirection="row" flexWrap="wrap" columnGap={3} rowGap={1} alignItems="center" flexGrow={1} flexShrink={1}>
-          {gauges.map(g => {
-            const below = secondLine(g)
-            const svg = (
-              <Svg
-                source={ring(g.percent, colorOf(g), palette, {
-                  elapsed: show.pace ? g.elapsed : undefined,
-                  isMuted: colorOf(g) === MUTED,
-                  leftWord: w.ringLeft,
-                })}
-                alt={titleOf(g)}
-                width={ringBox(size)}
-                height={ringBox(size)}
-                isInteractive
-              />
-            )
-            if (isMinimal) return <Box key={g.key}>{svg}</Box>
-            return (
-              <Box key={g.key} flexDirection="row" gap={1} alignItems="center">
-                {svg}
-                <Box flexDirection="column">
-                  <Text weight="semibold">{g.label}</Text>
-                  {below ? (
-                    <Text size="footnote" color={below.color} dimColor={below.isDim} tabular>
-                      {below.text}
+      const rings = gauges.map(g => {
+        const below = secondLine(g)
+        const svg = (
+          <Svg
+            source={ring(g.percent, colorOf(g), palette, {
+              elapsed: show.pace ? g.elapsed : undefined,
+              isMuted: colorOf(g) === MUTED,
+              leftWord: w.ringLeft,
+            })}
+            alt={titleOf(g)}
+            width={ringBox(size)}
+            height={ringBox(size)}
+            isInteractive
+          />
+        )
+        if (isMinimal) return <Box key={g.key}>{svg}</Box>
+        return (
+          <Box key={g.key} flexDirection="row" gap={1} alignItems="center">
+            {svg}
+            <Box flexDirection="column">
+              <Text weight="semibold">{g.label}</Text>
+              {below ? (
+                <Text size="footnote" color={below.color} dimColor={below.isDim} tabular>
+                  {below.text}
+                </Text>
+              ) : null}
+            </Box>
+          </Box>
+        )
+      })
+      // Too narrow for one row (a side panel is open): the rings spread over the first row, and
+      // spend and speed share one small line under them. Before the app has measured, it says 1.
+      const isNarrow =
+        !isMinimal &&
+        gauges.length > 0 &&
+        cards.length > 0 &&
+        e.props.bodyColumns > 1 &&
+        e.props.bodyColumns <
+          tilesWidth([
+            ...gauges.map(g => ({ hasRing: true, title: g.label, below: secondLine(g)?.text ?? '' })),
+            ...cards.map(([lead, ...rest]) => ({
+              hasRing: false,
+              title: [lead?.text, lead?.label].filter(Boolean).join(' '),
+              below: rest.map(f => f.text).join(' · '),
+            })),
+          ])
+      const band = isNarrow ? (
+        <Box flexDirection="column" rowGap={1} flexGrow={1} flexShrink={1}>
+          <Box key="rings" flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={1} justifyContent="space-between">
+            {rings}
+          </Box>
+          <Box
+            key="figures"
+            flexDirection="row"
+            flexWrap="wrap"
+            columnGap={2}
+            justifyContent="space-between"
+            paddingLeft={1}
+          >
+            {cards.map(card => (
+              <Text key={`line-${card[0]?.key}`} size="footnote" tabular>
+                {card.map((f, i) => [
+                  i > 0 ? <Text dimColor>{` · ${f.short ?? f.text}`}</Text> : null,
+                  i === 0 ? (
+                    <Text weight="semibold" color={f.color}>
+                      {f.short ?? f.text}
                     </Text>
-                  ) : null}
-                </Box>
-              </Box>
-            )
-          })}
+                  ) : null,
+                  f.label ? <Text dimColor>{` ${f.label}`}</Text> : null,
+                ])}
+              </Text>
+            ))}
+          </Box>
+        </Box>
+      ) : (
+        <Box flexDirection="row" flexWrap="wrap" columnGap={3} rowGap={1} alignItems="center" flexGrow={1} flexShrink={1}>
+          {rings}
           {cards.map(([lead, ...rest]) =>
             lead === undefined ? null : (
               <Box key={`card-${lead.key}`} flexDirection="column">
