@@ -2,6 +2,8 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 import type { PromptAutocompleteInput, PromptAutocompleteResult } from 'claude-code'
 
+import { isToken } from '../hooks/register'
+
 const NOW = Date.parse('2026-10-26T10:00:00Z')
 const inMinutes = (m: number) => new Date(NOW + m * 60000).toISOString()
 
@@ -537,4 +539,147 @@ test('typing /rings offers its subcommands, then the values each takes', async (
   // The descriptions follow the language.
   await $.command.run(rings('lang zh'))
   expect((await at('/rings l')).slice(1)).toEqual([{ text: 'lang', label: 'lang en|zh', description: '切换英文或中文' }])
+})
+
+const DAY_MS = 86_400_000
+
+// A process whose session can be swapped under it, as /clear and /resume do: session.start fires
+// once per process and the engine drops the plugin's state, so `swap` empties it, binds another
+// session and begins a turn in it. The test engine lets no hook
+// answer session.load with a session, so the swap is told here by the turn that follows.
+async function swappable(
+  ...[$, on, store, first]: [...Parameters<TestBody>, Map<string, unknown>, { id: string; startedAt: number; usd: number }]
+) {
+  let current = { ...first }
+  // The plugin's state, held here so a swap can drop it.
+  const state = new Map<string, { value: unknown; version: number }>()
+  on('state.get', (_, e) => ({ value: state.get(e.key) ?? { value: undefined, version: 0 } }) as never)
+  on('state.set', (_, e) => {
+    const version = (state.get(e.key)?.version ?? 0) + 1
+    state.set(e.key, { value: e.value, version })
+    return { value: { isSet: true, version } } as never
+  })
+  const clock = mock.clock(on, { now: NOW })
+  on('store.get', (_, e) => ({ value: store.get(e.key) }))
+  on('store.set', (_, e) => (store.set(e.key, e.value), { value: undefined }))
+  on('store.delete', (_, e) => (store.delete(e.key), { value: undefined }))
+  on('store.keys', () => ({ value: [...store.keys()] }))
+  on('session.id', () => ({ value: current.id }))
+  on('command.register', () => ({ value: { command: 'rings' } }))
+  on('session.usage', () => ({
+    value: { startedAt: current.startedAt, context: { window: 1000000 }, rateLimits: [], cost: { usd: current.usd } },
+  }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const swap = async (to: typeof first) => {
+    current = { ...to }
+    state.clear()
+    await $.turn.start({ text: 'x', turnId: `first-in-${to.id}` })
+  }
+  const spend = async (usd: number) => {
+    current.usd = usd
+    await $.session.measure({
+      context: { window: 1000000, tokens: 1000, percent: 0 },
+      rateLimits: LIMITS,
+      cost: { usd },
+      changed: ['cost'],
+    })
+  }
+  const text = async (words: RegExp) => {
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const found = (await band.find({ type: 'Text', text: words }))?.text
+    await band.unmount()
+    return found
+  }
+  return { clock, swap, spend, text }
+}
+
+test('after /clear in a session begun on an earlier day, the new one counts in full', async ($, on) => {
+  const s = await swappable($, on, new Map(), { id: 'old', startedAt: NOW - 2 * DAY_MS, usd: 10 })
+  await $.command.run(rings('theme ocean'))
+  await $.command.run(rings('lang zh'))
+  await s.swap({ id: 'new', startedAt: NOW, usd: 0 })
+  // The stored settings are read again for the new session.
+  expect(await s.text(/今日/)).toBeDefined()
+  await $.command.run(rings('lang en'))
+  await s.spend(4)
+  expect(await s.text(/today/)).toBe('all: today $4.00 · mo $14.00')
+  await $.command.run(rings('scope session'))
+  expect(await s.text(/today/)).toBe('session: today $4.00 · mo $4.00')
+})
+
+test('an older session resumed in a running process adds only what it spends from then on', async ($, on) => {
+  const store = new Map<string, unknown>([[`mon:${MONTH}:old:${NOW - 2 * DAY_MS}`, 50]])
+  const s = await swappable($, on, store, { id: 'fresh', startedAt: NOW, usd: 0 })
+  await s.spend(2)
+  await s.swap({ id: 'old', startedAt: NOW - 2 * DAY_MS, usd: 50 })
+  expect(await s.text(/today/)).toBe('all: today $2.00 · mo $52.00')
+  await s.spend(51)
+  expect(await s.text(/today/)).toBe('all: today $3.00 · mo $53.00')
+  // Back to the first: its figures are set again, not added.
+  await s.swap({ id: 'fresh', startedAt: NOW, usd: 2 })
+  expect(await s.text(/today/)).toBe('all: today $3.00 · mo $53.00')
+})
+
+test('a subagent starting leaves the cost of the main turn running', async ($, on) => {
+  const s = await swappable($, on, new Map(), { id: 'a', startedAt: NOW, usd: 1 })
+  await $.command.run(rings('show turn'))
+  await $.turn.start({ text: 'x', turnId: 'main' })
+  await s.spend(3)
+  await $.turn.start({ text: 'y', turnId: 'sub', agentId: 'agent-1' })
+  await s.spend(4)
+  expect(await s.text(/turn/)).toContain('$3.00/turn')
+  await $.turn.start({ text: 'z', turnId: 'next' })
+  expect(await s.text(/turn/)).toContain('$0.00/turn')
+})
+
+test('an idle session keeps its forecast to the reading, then drops it until the next one', async ($, on) => {
+  const s = await swappable($, on, new Map(), { id: 'a', startedAt: NOW, usd: 1 })
+  await $.command.run(rings('show forecast'))
+  await s.spend(2)
+  expect(await s.text(/full/)).toBe('full ~25m')
+  // The same moment, nearer: the rate is the one read, not one thinned by the wait.
+  await s.clock.advance(5 * 60_000)
+  expect(await s.text(/full/)).toBe('full ~20m')
+  await s.clock.advance(6 * 60_000)
+  expect(await s.text(/full/)).toBe(undefined)
+  expect(await s.text(/^4h/)).toBe('4h11m')
+  await s.spend(3)
+  expect(await s.text(/full/)).toMatch(/^full ~/)
+})
+
+test('$/h covers the time since the session was opened here', async ($, on) => {
+  const s = await swappable($, on, new Map(), { id: 'old', startedAt: NOW - 2 * DAY_MS, usd: 50 })
+  await $.command.run(rings('show rate'))
+  await s.clock.advance(30 * 60_000)
+  await s.spend(53)
+  expect(await s.text(/\/h/)).toContain('$6.00/h')
+  await s.swap({ id: 'new', startedAt: NOW + 30 * 60_000, usd: 0 })
+  await s.clock.advance(60 * 60_000)
+  await s.spend(1)
+  expect(await s.text(/\/h/)).toContain('$1.00/h')
+})
+
+// The test engine lets no hook make up an `engine` chunk, so the envelope is checked by kind.
+test('ttft is taken at the first token, not at the envelope or the stop', async ($, on) => {
+  expect(['engine', 'thinking', 'text', 'tool', 'input', 'stop'].filter(isToken)).toEqual(['thinking', 'text', 'tool', 'input'])
+  const usage = { model: 'm', input_tokens: 1, output_tokens: 600, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+  let clock: { advance: (ms: number) => Promise<unknown> } | undefined
+  on('turn.step', async function* () {
+    await clock?.advance(5000)
+    yield { kind: 'text', index: 0, text: 'hello' }
+    await clock?.advance(6000)
+    yield { kind: 'stop', stopReason: 'end_turn', usage }
+    return { turnId: 't', index: 0, answer: 'hello', toolUses: [], stopReason: 'end_turn', usage }
+  })
+  const s = await swappable($, on, new Map(), { id: 'a', startedAt: NOW, usd: 1 })
+  clock = s.clock as never
+  await $.command.run(rings('show ttft'))
+  for await (const _ of $.turn.step({ turnId: 't', index: 0, model: 'm', messageCount: 1 })) {
+    // drain
+  }
+  expect(await s.text(/ttft/)).toBe('ttft 5.0s')
+  expect(await s.text(/tok/)).toBe('100 tok/s')
 })

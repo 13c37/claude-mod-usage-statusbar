@@ -4,6 +4,14 @@ English | [简体中文](CHANGELOG.zh-CN.md)
 
 Every release is also on the [GitHub releases page](https://github.com/shiqkuangsan/claude-mod-usage-statusbar/releases). Update an installed copy with `claude plugin update usage-rings@claude-mod-usage-statusbar`, then `/reload-plugins` or a new session.
 
+## 0.9.1 (2026-12-27)
+
+- Fixed: after `/clear`, or `/resume` in a running process, today's and this month's spend left out the first turn, and the theme, language, layout and other settings went back to the defaults until a new process. The band now sets itself up again for the new session.
+- Fixed: the cost of a turn started over whenever a subagent began.
+- Fixed: the forecast of an idle session drifted later by the minute. It now keeps to the rate at the last reading, and goes after 10 minutes without a response.
+- Fixed: time to first token stopped at the stream's opening envelope, before the model had written anything.
+- Fixed: spend per hour of a resumed session was spread over the time it was away. It now covers the time since the session was opened.
+
 ## 0.9.0 (2026-11-30)
 
 - **`/rings` lists its subcommands as you type** (terminal only: the desktop app's prompt box does not offer a mod's suggestions): as `/rings` is typed (from `/rin`), and again as a subcommand's first letters are typed after it, the typeahead shows each subcommand with what it does; once one is chosen, it lists the values it takes (`tiles`/`minimal`, the parts, the themes, the color slots), in the band's language.

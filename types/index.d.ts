@@ -11,6 +11,8 @@ export type Snapshot = {
   // Whether `limits` is the last reading saved, from any session (and so maybe another
   // account), until this session's first response reports its own.
   isLimitsStale?: boolean
+  // When `limits` was last reported, in the clock's milliseconds.
+  limitsAt?: number
   sessionUsd?: number
   startedAt?: number
 }
@@ -61,8 +63,12 @@ export type RingStream = {
   live?: number
   last?: number
   ttftMs?: number
+  // When the last response ended: the limits were current then.
+  heardAt?: number
   cacheHit?: number
 }
+// The session bound now, and when it was opened here at what cost: what $/h counts from.
+export type RingBound = { id: string; at: number; usd: number }
 export type RingTurn = { startUsd: number | null; usd: number | null }
 
 declare module 'claude-code' {
@@ -71,6 +77,7 @@ declare module 'claude-code' {
       snapshot: Snapshot | null
       ledger: Ledger | null
       seenUsd: number | null
+      bound: RingBound | null
       // null until session.start decides it from the surface and startShown.
       isHidden: boolean | null
       minute: number
