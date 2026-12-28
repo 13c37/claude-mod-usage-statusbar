@@ -4,6 +4,10 @@
 
 每个版本也发布在 [GitHub releases 页面](https://github.com/shiqkuangsan/claude-mod-usage-statusbar/releases)。已安装的用户运行 `claude plugin update usage-rings@claude-mod-usage-statusbar` 更新，然后执行 `/reload-plugins` 或开新会话。
 
+## 0.10.0 (2026-12-28)
+
+- 新布局 `line`，在保留全部名称的布局中高度最低：小圆环旁边直接显示百分比和重置时间，花费和速度也在同一行（`上下文 35% 剩 162k`、`5h 14% 26m`）。用 `/rings mode line` 或在 `/rings settings` 里切换；打开侧边栏时，花费和速度移到第二行。
+
 ## 0.9.2 (2026-12-27)
 
 - 修复：打开侧边栏后，小卡不再换行成错位的第二行。桌面端一行放不下时，圆环铺满整行，花费和速度合并为下方一行小字，速度靠右。布局随宽度实时变化；宽布局、`minimal` 和终端不变。

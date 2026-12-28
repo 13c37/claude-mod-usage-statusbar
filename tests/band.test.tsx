@@ -521,7 +521,7 @@ test('/rings help lists every command by group, in two columns', async ($, on) =
   // Each description starts in the same column, past the longest usage.
   const mode = lines.find(l => l.startsWith('  /rings mode '))
   const reset = lines.find(l => l.startsWith('  /rings reset '))
-  expect(mode).toBe(`  ${'/rings mode tiles|minimal'.padEnd(41)}Switch the layout`)
+  expect(mode).toBe(`  ${'/rings mode tiles|line|minimal'.padEnd(41)}Switch the layout`)
   expect(reset?.indexOf('Back')).toBe(mode?.indexOf('Switch'))
   expect(lines).toContain(`${'Themes'.padEnd(14)}default ocean grape mono`)
   // An unknown word answers the same list.
@@ -549,7 +549,7 @@ test('typing /rings offers its subcommands, then the values each takes', async (
   const command = await at('/rin')
   expect(command[0]).toEqual({ text: '/engine-row' })
   expect(command[1]).toEqual({ text: '/rings help', label: '/rings help', description: 'List these commands' })
-  expect(command.find(r => r.text === '/rings mode')?.label).toBe('/rings mode tiles|minimal')
+  expect(command.find(r => r.text === '/rings mode')?.label).toBe('/rings mode tiles|line|minimal')
   expect(command).toHaveLength(13)
   // Too short, or another command: the engine's rows alone.
   expect(await at('/r')).toEqual([{ text: '/engine-row' }])
@@ -573,6 +573,42 @@ test('typing /rings offers its subcommands, then the values each takes', async (
   // The descriptions follow the language.
   await $.command.run(rings('lang zh'))
   expect((await at('/rings l')).slice(1)).toEqual([{ text: 'lang', label: 'lang en|zh', description: '切换英文或中文' }])
+})
+
+test('line: small rings with everything beside them on one row', async ($, on) => {
+  await start($, on, 'desktop', { rawMaxTokens: 600000, autoCompactThreshold: 542000, isAutoCompactEnabled: true })
+  expect((await $.command.run(rings('mode line'))).text).toContain('line')
+
+  const wide = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  for (const words of ['ctx 70% 162k left', '5h 60% 4h22m', '7d 25% 4d17h', '$15.24 · today $15.24 · mo $15.24']) {
+    expect((await wide.find({ type: 'Text', text: words }))?.text).toBe(words)
+  }
+  expect(await colorOf(wide, '$15.24')).toBe('#22c55e')
+  // The ring carries its color and tick, and leaves the figure to the text.
+  const fiveHour = await svgOf(wide, '5h')
+  expect(fiveHour).toContain('stroke="#f59e0b" stroke-width="5.5"')
+  expect(fiveHour).toContain('<line')
+  expect(fiveHour).not.toContain('</text>')
+  const height = (await wide.findAll({ type: 'Svg' })).find(r => String(r.props.alt).startsWith('5h'))?.props.height
+  expect(height).toBe(21)
+  await wide.unmount()
+
+  // Beside a side panel nothing is dropped: spend moves under the rings.
+  const narrow = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 48 }, surface: 'desktop' })
+  expect(await ringCount(narrow)).toBe(4)
+  expect((await narrow.find({ type: 'Text', text: '$15.24 · today $15.24 · mo $15.24' }))?.text).toBeTruthy()
+  await narrow.unmount()
+
+  // A reset goes back to the tiles, and the pane offers the line too.
+  await $.command.run(rings('reset'))
+  const back = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await svgOf(back, '5h')).toContain('60%</text>')
+  await back.unmount()
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.select({ key: 'mode', value: 'line' })
+  await pane.unmount()
+  const again = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await svgOf(again, '5h')).not.toContain('</text>')
 })
 
 test('narrow: the rings keep a row and spend shares one line under them', async ($, on) => {

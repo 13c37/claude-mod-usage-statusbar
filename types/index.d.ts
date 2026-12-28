@@ -18,7 +18,7 @@ export type Snapshot = {
 }
 export type Ledger = { day: string; dayUsd: number; month: string; monthUsd: number }
 
-export type Mode = 'tiles' | 'minimal'
+export type Mode = 'tiles' | 'line' | 'minimal'
 export type Lang = 'en' | 'zh'
 export type Part =
   | 'ctx'

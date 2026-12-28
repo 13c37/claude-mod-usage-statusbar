@@ -29,6 +29,7 @@ In the desktop app, point at a ring's colored arc and the arc lifts and glows. A
 | Layout | What it looks like |
 | --- | --- |
 | `tiles` (default) | Each ring with a two-line label: the name, then the forecast when there is one, else the reset time. Spend and speed are a tile each: the first figure on top, the rest below. Sized to sit in one row beside the desktop prompt box; when it does not fit (a side panel is open), the rings spread over the width and spend and speed share one small line under them. |
+| `line` | one low row: small rings with the name, the percentage and the reset time beside them, then spend and speed (`ctx 35% 162k left`). when it does not fit, spend and speed move to a second row. |
 | `minimal` | Rings and the leading spend and speed figures only. |
 
 ## Settings
@@ -39,7 +40,7 @@ Run `/rings settings` to open a pane where you pick the layout, theme, language,
 | --- | --- |
 | `/rings` | Hide or show the band in this session |
 | `/rings help` | List every command with what it does |
-| `/rings mode tiles` / `/rings mode minimal` | Switch the layout |
+| `/rings mode tiles` / `/rings mode line` / `/rings mode minimal` | Switch the layout |
 | `/rings lang en` / `/rings lang zh` | English (default) or Chinese |
 | `/rings scope all` / `/rings scope session` | Whether today and month total every session (default) or this session alone |
 | `/rings ctx compact` / `/rings ctx model` | Whether ctx measures to auto-compact (default) or against the model's whole window |
