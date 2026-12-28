@@ -38,6 +38,8 @@ const PRESETS: Record<Preset, Record<Slot, string>> = {
   mono: { ok: '#a3a3a3', warn: '#d97706', danger: '#dc2626', pace: '#737373', track: '#8a8a8a', accent: '#a3a3a3' },
 }
 
+const MODES: Mode[] = ['tiles', 'line', 'minimal']
+
 const DEFAULTS: RingSettings = {
   mode: 'tiles',
   lang: 'en',
@@ -95,6 +97,7 @@ const TEXT = {
     resetsIn: (x: string) => `resets in ${x}`,
     gone: (p: number) => `${p}% of the window gone`,
     toCompact: (x: string) => `${x} to compact`,
+    toCompactShort: (x: string) => `${x} left`,
     compactWindow: (x: string) => `auto-compact window ${x}`,
     modelWindow: (x: string) => `model window ${x}`,
     sessionLabel: 'session',
@@ -107,7 +110,7 @@ const TEXT = {
     ttft: (s: string) => `ttft ${s}s`,
     paneTitle: 'Usage rings',
     layout: 'Layout',
-    modes: { tiles: 'Tiles', minimal: 'Minimal' } as Record<Mode, string>,
+    modes: { tiles: 'Tiles', line: 'Line', minimal: 'Minimal' } as Record<Mode, string>,
     theme: 'Theme',
     language: 'Language',
     show: 'Show',
@@ -128,7 +131,7 @@ const TEXT = {
     shown: 'Usage rings shown.',
     opened: 'Usage rings settings opened.',
     notOpened: (why: string) => `Settings pane not shown: ${why}`,
-    modeHelp: 'Modes: tiles, minimal.',
+    modeHelp: 'Modes: tiles, line, minimal.',
     modeSet: (m: string) => `Layout: ${m}.`,
     langHelp: 'Languages: en, zh.',
     langSet: 'Language: English.',
@@ -158,7 +161,7 @@ const TEXT = {
     verbs: {
       help: ['', 'List these commands'],
       settings: ['', 'Open the settings pane'],
-      mode: ['tiles|minimal', 'Switch the layout'],
+      mode: ['tiles|line|minimal', 'Switch the layout'],
       lang: ['en|zh', 'English or Chinese'],
       scope: ['all|session', 'Whether today and month total every session or this one'],
       ctx: ['compact|model', 'Measure ctx to auto-compact or against the model window'],
@@ -213,6 +216,7 @@ const TEXT = {
     resetsIn: (x: string) => `${x} 后重置`,
     gone: (p: number) => `时间已过 ${p}%`,
     toCompact: (x: string) => `距压缩 ${x}`,
+    toCompactShort: (x: string) => `剩 ${x}`,
     compactWindow: (x: string) => `自动压缩窗口 ${x}`,
     modelWindow: (x: string) => `模型窗口 ${x}`,
     sessionLabel: '本会话',
@@ -225,7 +229,7 @@ const TEXT = {
     ttft: (s: string) => `首 token ${s}s`,
     paneTitle: '用量圆环',
     layout: '布局',
-    modes: { tiles: '双行小卡', minimal: '极简' } as Record<Mode, string>,
+    modes: { tiles: '双行小卡', line: '单行', minimal: '极简' } as Record<Mode, string>,
     theme: '主题',
     language: '语言',
     show: '显示',
@@ -246,7 +250,7 @@ const TEXT = {
     shown: '用量圆环已显示。',
     opened: '已打开用量圆环设置。',
     notOpened: (why: string) => `设置面板未显示：${why}`,
-    modeHelp: '布局：tiles、minimal。',
+    modeHelp: '布局：tiles、line、minimal。',
     modeSet: (m: string) => `布局：${m}。`,
     langHelp: '语言：en、zh。',
     langSet: '语言：中文。',
@@ -273,7 +277,7 @@ const TEXT = {
     verbs: {
       help: ['', '列出这些命令'],
       settings: ['', '打开设置面板'],
-      mode: ['tiles|minimal', '切换布局'],
+      mode: ['tiles|line|minimal', '切换布局'],
       lang: ['en|zh', '切换英文或中文'],
       scope: ['all|session', '今日和本月统计所有会话还是只统计本会话'],
       ctx: ['compact|model', '上下文按距自动压缩还是按模型完整窗口计算'],
@@ -351,6 +355,8 @@ type Gauge = {
   isStale?: boolean
   // Context's token count, `380k / 1M`, or what is left before auto-compact.
   note?: string
+  // The note in fewer words, for the line layout.
+  shortNote?: string
   // What the ring's description says in place of the note, when it says more.
   about?: string
 }
@@ -402,7 +408,7 @@ const toSettings = (v: unknown): RingSettings => {
     if (isHex(c)) colors[slot] = c
   }
   return {
-    mode: raw.mode === 'minimal' ? 'minimal' : 'tiles',
+    mode: raw.mode && MODES.includes(raw.mode) ? raw.mode : 'tiles',
     lang: raw.lang === 'zh' ? 'zh' : 'en',
     parts,
     preset: raw.preset && raw.preset in PRESETS ? raw.preset : 'default',
@@ -502,9 +508,12 @@ type RingOptions = {
   isMuted?: boolean
   // The word under the figure while it shows what is left.
   leftWord?: string
+  // Too small for a figure inside: a thicker ring, with the percentage left to the text beside it.
+  isBare?: boolean
 }
 const ring = (percent: number | undefined, color: string, palette: Palette, o: RingOptions = {}) => {
   const r = 14
+  const thick = o.isBare ? 5.5 : 3.5
   const p = clamp(percent ?? 0, 0, 100)
   // A stretch of a circle from `from` to `to` percent of the way round, from 12 o'clock.
   const span = (from: number, to: number, radius = r) => {
@@ -526,12 +535,12 @@ const ring = (percent: number | undefined, color: string, palette: Palette, o: R
     pace =
       p > tickAt
         ? `<circle class="pace over" cx="18" cy="18" r="${r}" fill="none" stroke="#fff" stroke-width="1.3" ${span(tickAt, p)}/>`
-        : `<circle class="pace room" cx="18" cy="18" r="${r}" fill="none" stroke="${color}" stroke-width="3.5" ${span(p, tickAt)}/>`
+        : `<circle class="pace room" cx="18" cy="18" r="${r}" fill="none" stroke="${color}" stroke-width="${thick}" ${span(p, tickAt)}/>`
   }
   const arc =
     p > 0
       ? `<g transform="rotate(-90 18 18)"><g class="lift">` +
-        `<circle class="arc" cx="18" cy="18" r="${r}" fill="none" stroke="${color}" stroke-width="3.5" stroke-linecap="round" ${span(0, p)}/>` +
+        `<circle class="arc" cx="18" cy="18" r="${r}" fill="none" stroke="${color}" stroke-width="${thick}" stroke-linecap="round" ${span(0, p)}/>` +
         pace +
         `</g></g>`
       : ''
@@ -549,10 +558,10 @@ const ring = (percent: number | undefined, color: string, palette: Palette, o: R
       `font-family="-apple-system,system-ui,sans-serif" font-size="${size}" font-weight="650" fill="${color}">${text}</text>`
     )
   }
-  const used = figure(percent === undefined ? '–' : `${Math.round(percent)}%`, 'used')
+  const used = o.isBare ? '' : figure(percent === undefined ? '–' : `${Math.round(percent)}%`, 'used')
   // What is left, a little above the middle, with its word under it; shown only on hover.
   const left =
-    isLive && o.leftWord
+    isLive && o.leftWord && !o.isBare
       ? figure(`${100 - Math.round(p)}%`, 'left', 18.6) +
         `<text class="left" x="18" y="25.6" text-anchor="middle" font-family="-apple-system,system-ui,sans-serif" ` +
         `font-size="6.4" font-weight="600" fill="${palette.track}">${o.leftWord}</text>`
@@ -566,14 +575,14 @@ const ring = (percent: number | undefined, color: string, palette: Palette, o: R
     `.arc,.pace{transition:stroke-width .15s ease-out,filter .15s ease-out,opacity .15s ease-out}` +
     `.pace,.left{opacity:0}.used,.left{transition:opacity .15s ease-out}` +
     `${lifted}{transform:scale(1.1);transition:transform .22s cubic-bezier(.34,1.56,.64,1)}` +
-    `${lifted} .arc{stroke-width:4.4;filter:brightness(1.3) drop-shadow(0 0 1.6px ${color});` +
+    `${lifted} .arc{stroke-width:${thick + 0.9};filter:brightness(1.3) drop-shadow(0 0 1.6px ${color});` +
     `transition:stroke-width .22s ease,filter .22s ease}` +
     `${lifted} .pace{transition:stroke-width .22s ease,opacity .22s ease}` +
-    `${lifted} .over{opacity:.9;stroke-width:1.5}${lifted} .room{opacity:.5;stroke-width:4.4}` +
+    `${lifted} .over{opacity:.9;stroke-width:1.5}${lifted} .room{opacity:.5;stroke-width:${thick + 0.9}}` +
     `.hit:hover~.used{opacity:0}.hit:hover~.left{opacity:1}` +
     `@media (prefers-reduced-motion:reduce){*{transition:none!important}${lifted}{transform:none}}` +
     `</style>` +
-    `<circle cx="18" cy="18" r="${r}" fill="none" stroke="${palette.track}" stroke-opacity="0.3" stroke-width="3.5"/>` +
+    `<circle cx="18" cy="18" r="${r}" fill="none" stroke="${palette.track}" stroke-opacity="0.3" stroke-width="${thick}"/>` +
     hit +
     arc +
     tick +
@@ -756,8 +765,8 @@ async function runCommand($: EngineInterface, args: string): Promise<string> {
     return opened.isPlaced ? w.opened : w.notOpened(String(opened.reason))
   }
   if (verb === 'mode') {
-    const mode = rest[0]
-    if (mode !== 'tiles' && mode !== 'minimal') return w.modeHelp
+    const mode = MODES.find(m => m === rest[0])
+    if (!mode) return w.modeHelp
     await change($, s => ({ ...s, mode }))
     return w.modeSet(mode)
   }
@@ -827,6 +836,13 @@ const tilesWidth = (tiles: { hasRing: boolean; title: string; below: string }[])
   tiles.reduce(
     (sum, x) => sum + (x.hasRing ? RING_COLUMNS : 0) + Math.max(widthOf(x.title) * 0.95, widthOf(x.below) * 0.78),
     3 * Math.max(0, tiles.length - 1),
+  )
+// The same for the line layout: a small ring, and all of an item's text side by side.
+const LINE_RING_COLUMNS = 4
+const lineWidth = (items: { hasRing: boolean; text: string }[]) =>
+  items.reduce(
+    (sum, x) => sum + (x.hasRing ? LINE_RING_COLUMNS : 0) + widthOf(x.text) * 0.85,
+    2 * Math.max(0, items.length - 1),
   )
 const padTo = (text: string, columns: number) => text + ' '.repeat(Math.max(0, columns - widthOf(text)))
 
@@ -1056,8 +1072,8 @@ export const register: Register = on => {
               key="mode"
               label={w.layout}
               value={s.mode}
-              options={(['tiles', 'minimal'] as const).map(m => ({ value: m, label: w.modes[m] }))}
-              onSelect={v => void change($, x => ({ ...x, mode: v === 'minimal' ? 'minimal' : 'tiles' }))}
+              options={MODES.map(m => ({ value: m, label: w.modes[m] }))}
+              onSelect={v => void change($, x => ({ ...x, mode: MODES.find(m => m === v) ?? 'tiles' }))}
             />
             <Select
               key="theme"
@@ -1183,6 +1199,7 @@ export const register: Register = on => {
     const show = s.parts
     const palette = paletteOf(s)
     const isMinimal = s.mode === 'minimal'
+    const isLine = s.mode === 'line'
 
     const ctxTokens =
       snap.contextTokens ??
@@ -1199,6 +1216,7 @@ export const register: Register = on => {
             percent: (ctxTokens / compactAt) * 100,
             canForecast: false,
             note: w.toCompact(tokens(Math.max(0, compactAt - ctxTokens))),
+            shortNote: w.toCompactShort(tokens(Math.max(0, compactAt - ctxTokens))),
             about: [
               `${tokens(ctxTokens)} / ${tokens(compactAt)}`,
               w.compactWindow(tokens(snap.compactWindow!)),
@@ -1241,7 +1259,8 @@ export const register: Register = on => {
       if (g.isStale) return { key: `${g.key}-2`, text: w.stale, isDim: true }
       if (show.forecast && g.fullIn) return { key: `${g.key}-2`, text: w.full(g.fullIn), color: palette.warn }
       if (show.resets && g.reset) return { key: `${g.key}-2`, text: g.reset, isDim: true }
-      if (g.note) return { key: `${g.key}-2`, text: g.note, isDim: true }
+      const note = isLine ? (g.shortNote ?? g.note) : g.note
+      if (note) return { key: `${g.key}-2`, text: note, isDim: true }
       return undefined
     }
 
@@ -1286,7 +1305,7 @@ export const register: Register = on => {
 
     if (e.surface !== 'terminal' && 'Svg' in ui) {
       const { Svg } = ui
-      const size = isMinimal ? 28 : 32
+      const size = isLine ? 16 : isMinimal ? 28 : 32
       const rings = gauges.map(g => {
         const below = secondLine(g)
         const svg = (
@@ -1295,6 +1314,7 @@ export const register: Register = on => {
               elapsed: show.pace ? g.elapsed : undefined,
               isMuted: colorOf(g) === MUTED,
               leftWord: w.ringLeft,
+              isBare: isLine,
             })}
             alt={titleOf(g)}
             width={ringBox(size)}
@@ -1303,6 +1323,16 @@ export const register: Register = on => {
           />
         )
         if (isMinimal) return <Box key={g.key}>{svg}</Box>
+        if (isLine)
+          return (
+            <Box key={g.key} flexDirection="row" gap={1} alignItems="center">
+              {svg}
+              <Text tabular>
+                <Text weight="semibold">{`${g.label} ${pctText(g)}`}</Text>
+                {below ? <Text color={below.color} dimColor={below.isDim}>{` ${below.text}`}</Text> : null}
+              </Text>
+            </Box>
+          )
         return (
           <Box key={g.key} flexDirection="row" gap={1} alignItems="center">
             {svg}
@@ -1325,14 +1355,36 @@ export const register: Register = on => {
         cards.length > 0 &&
         e.props.bodyColumns > 1 &&
         e.props.bodyColumns <
-          tilesWidth([
-            ...gauges.map(g => ({ hasRing: true, title: g.label, below: secondLine(g)?.text ?? '' })),
-            ...cards.map(([lead, ...rest]) => ({
-              hasRing: false,
-              title: [lead?.text, lead?.label].filter(Boolean).join(' '),
-              below: rest.map(f => f.text).join(' · '),
-            })),
-          ])
+          (isLine
+            ? lineWidth([
+                ...gauges.map(g => ({
+                  hasRing: true,
+                  text: [g.label, pctText(g), secondLine(g)?.text].filter(Boolean).join(' '),
+                })),
+                ...cards.map(card => ({ hasRing: false, text: card.map(f => f.short ?? f.text).join(' · ') })),
+              ])
+            : tilesWidth([
+                ...gauges.map(g => ({ hasRing: true, title: g.label, below: secondLine(g)?.text ?? '' })),
+                ...cards.map(([lead, ...rest]) => ({
+                  hasRing: false,
+                  title: [lead?.text, lead?.label].filter(Boolean).join(' '),
+                  below: rest.map(f => f.text).join(' · '),
+                })),
+              ]))
+      // Spend and speed on one line each; the line layout has no room to name the session's figure.
+      const cardLines = cards.map(card => (
+        <Text key={`line-${card[0]?.key}`} size={isLine ? undefined : 'footnote'} tabular>
+          {card.map((f, i) => [
+            i > 0 ? <Text dimColor>{` · ${f.short ?? f.text}`}</Text> : null,
+            i === 0 ? (
+              <Text weight="semibold" color={f.color}>
+                {f.short ?? f.text}
+              </Text>
+            ) : null,
+            f.label && !isLine ? <Text dimColor>{` ${f.label}`}</Text> : null,
+          ])}
+        </Text>
+      ))
       const band = isNarrow ? (
         <Box flexDirection="column" rowGap={1} flexGrow={1} flexShrink={1}>
           <Box key="rings" flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={1} justifyContent="space-between">
@@ -1346,20 +1398,21 @@ export const register: Register = on => {
             justifyContent="space-between"
             paddingLeft={1}
           >
-            {cards.map(card => (
-              <Text key={`line-${card[0]?.key}`} size="footnote" tabular>
-                {card.map((f, i) => [
-                  i > 0 ? <Text dimColor>{` · ${f.short ?? f.text}`}</Text> : null,
-                  i === 0 ? (
-                    <Text weight="semibold" color={f.color}>
-                      {f.short ?? f.text}
-                    </Text>
-                  ) : null,
-                  f.label ? <Text dimColor>{` ${f.label}`}</Text> : null,
-                ])}
-              </Text>
-            ))}
+            {cardLines}
           </Box>
+        </Box>
+      ) : isLine ? (
+        <Box
+          flexDirection="row"
+          flexWrap="wrap"
+          columnGap={2}
+          alignItems="center"
+          justifyContent="space-between"
+          flexGrow={1}
+          flexShrink={1}
+        >
+          {rings}
+          {cardLines}
         </Box>
       ) : (
         <Box flexDirection="row" flexWrap="wrap" columnGap={3} rowGap={1} alignItems="center" flexGrow={1} flexShrink={1}>
