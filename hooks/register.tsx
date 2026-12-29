@@ -303,6 +303,8 @@ type Words = (typeof TEXT)['en']
 const snapshot = atom({ plugin: 'usage-rings', key: 'snapshot' } as const, null)
 const ledger = atom({ plugin: 'usage-rings', key: 'ledger' } as const, null)
 const seenUsd = atom({ plugin: 'usage-rings', key: 'seenUsd' } as const, null)
+// The session the figures belong to; a /clear or /resume binds another in the same process.
+const bound = atom({ plugin: 'usage-rings', key: 'bound' } as const, null)
 const isHidden = atom({ plugin: 'usage-rings', key: 'isHidden' } as const, null)
 const minute = atom({ plugin: 'usage-rings', key: 'minute' } as const, 0)
 const settings = atom({ plugin: 'usage-rings', key: 'settings' } as const, DEFAULTS)
@@ -330,6 +332,8 @@ const PANE = 'rings-settings'
 const MUTED = '#9a9a9a'
 const PHASES = ['○', '◔', '◑', '◕', '●']
 const HOUR = 3_600_000
+// Past this long without a response, a limits reading is too old to forecast from.
+const IDLE = 10 * 60_000
 
 // An installed release loads from the plugin cache; anything else (a dev-mods folder,
 // --plugin-dir, a test) is a working copy, tagged "dev" on the band.
@@ -444,7 +448,8 @@ const describe = (kind: string, w: Words): { label: string; part: Part } => {
 }
 const windowOf = (kind: string) => WINDOWS[kind] ?? (kind.startsWith('seven_day_') ? WINDOWS.seven_day : undefined)
 
-const toGauge = (l: Limit, t: number, w: Words, isStale = false): Gauge => {
+// `readAt`: when the reading was last known to be current, which the forecast is worked out from.
+const toGauge = (l: Limit, t: number, w: Words, isStale = false, readAt = t): Gauge => {
   const { label } = describe(l.kind, w)
   const resetsAt = l.resetsAt ? Date.parse(l.resetsAt) : undefined
   // A window whose reset time has passed starts over until fresh data arrives.
@@ -463,11 +468,17 @@ const toGauge = (l: Limit, t: number, w: Words, isStale = false): Gauge => {
     percent: l.percentUsed,
     reset: left === undefined ? undefined : span(left),
     elapsed: past === undefined || length === undefined ? undefined : (past / length) * 100,
-    canForecast: past !== undefined && length !== undefined && past >= length * 0.05,
+    canForecast: false,
   }
-  if (gauge.canForecast && past && left !== undefined && l.percentUsed > 0 && l.percentUsed < 100) {
-    const toFull = ((100 - l.percentUsed) * past) / l.percentUsed
-    if (toFull < left) gauge.fullIn = span(toFull)
+  // The rate is the reading over the time gone by when it was read: measured to now, an idle
+  // session's would fall by the minute and its forecast drift later.
+  if (length === undefined || resetsAt === undefined || t - readAt > IDLE) return gauge
+  const pastAtRead = clamp(length - (resetsAt - readAt), 0, length)
+  gauge.canForecast = pastAtRead >= length * 0.05
+  if (gauge.canForecast && l.percentUsed > 0 && l.percentUsed < 100) {
+    const fullAt = readAt + ((100 - l.percentUsed) * pastAtRead) / l.percentUsed
+    if (fullAt <= t) gauge.canForecast = false
+    else if (fullAt < resetsAt) gauge.fullIn = span(fullAt - t)
   }
   return gauge
 }
@@ -603,6 +614,52 @@ const devTag = (color: string) =>
 const swatch = (color: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14"><rect width="14" height="14" rx="3" fill="${color}"/></svg>`
 
+// Sets the band up for the running session: at start, and again when a /clear or an in-process
+// /resume swaps it. The engine then drops this plugin's state and fires no session.start, so the
+// session's start, its cost so far and the settings all have to be read afresh.
+async function openSession($: EngineInterface, where: StartSurface) {
+  const id = await $.session.id()
+  const was = await read($, bound)
+  const at = await $.clock.now()
+  const usage = await $.session.usage()
+  const usd = usage.cost?.usd
+  const snap = toSnapshot(usage)
+  snap.ownLimits = snap.limits
+  // A fresh session has no rate-limit reading until its first response: show the last one saved,
+  // marked stale, since any session may have saved it, signed in to any account.
+  if (snap.limits.length === 0) {
+    const saved = await $.store.get(LIMITS)
+    if (isLimitList(saved)) {
+      snap.limits = saved
+      snap.isLimitsStale = true
+    }
+  }
+  await update($, snapshot, prev => ({ ...snap, limitsAt: prev?.limitsAt ?? at }))
+  await refreshLimits($)
+  await measureCompaction($)
+
+  // What it had cost when the mod first saw it: where a session begun on an earlier day counts from.
+  if (was === null) await update($, seenUsd, s => s ?? usd ?? null)
+  else if (was.id !== id) {
+    await update($, seenUsd, () => usd ?? null)
+    await update($, turn, () => ({ startUsd: null, usd: null }))
+  }
+  // After the snapshot, so a measurement landing meanwhile finds the session's own start.
+  if (was?.id !== id) await update($, bound, () => ({ id, at, usd: usd ?? 0 }))
+  await pruneLedger($)
+  await account($, usd)
+  await refreshLedger($)
+  const stored = toSettings(await $.store.get(SETTINGS))
+  await update($, settings, () => stored)
+  // Each surface has its own default; a reload keeps what this session already chose.
+  await update($, isHidden, h => h ?? !stored.startShown[where])
+}
+
+// Whether the session running is one `openSession` has not set up.
+async function isUnopened($: EngineInterface) {
+  return (await read($, bound))?.id !== (await $.session.id())
+}
+
 async function account($: EngineInterface, usd: number | undefined) {
   if (usd === undefined) return
   const seen = await read($, seenUsd)
@@ -714,7 +771,8 @@ const sameLimits = (a: Limit[] | undefined, b: Limit[]) =>
 async function refreshLimits($: EngineInterface) {
   const saved = await $.store.get(LIMITS)
   if (!isLimitList(saved) || saved.length === 0) return
-  await update($, snapshot, s => (s === null || sameLimits(s.limits, saved) ? s : { ...s, limits: saved }))
+  const limitsAt = await $.clock.now()
+  await update($, snapshot, s => (s === null || sameLimits(s.limits, saved) ? s : { ...s, limits: saved, limitsAt }))
 }
 
 // The auto-compact window and threshold, as /context reports them; the summary breakdown is
@@ -743,6 +801,9 @@ const roughTokens = (text: string) => {
   const wide = (text.match(/[　-鿿가-힯＀-￯]/g) ?? []).length
   return wide + (text.length - wide) / 4
 }
+
+// Whether a streamed piece is the model's own output, not the envelope around it or the stop.
+export const isToken = (kind: string) => kind !== 'engine' && kind !== 'stop'
 
 async function runCommand($: EngineInterface, args: string): Promise<string> {
   const [verb = '', ...rest] = args.trim().toLowerCase().split(/\s+/).filter(Boolean)
@@ -912,6 +973,8 @@ function suggest(w: Words, text: string, start: number, token: string): Suggesti
 
 export const register: Register = on => {
   let tick: Timer | undefined
+  // Where the process draws: outlives a /clear, which the plugin's state does not.
+  let where: StartSurface = 'desktop'
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -920,35 +983,8 @@ export const register: Register = on => {
       argumentHint: '[help | settings | mode | lang | scope | ctx | show | hide | theme | color | default | reset]',
     })
 
-    const usage = await $.session.usage()
-    const snap = toSnapshot(usage)
-    snap.ownLimits = snap.limits
-    // A fresh session has no rate-limit reading until its first response: show the last one saved,
-    // marked stale, since any session may have saved it, signed in to any account.
-    if (snap.limits.length === 0) {
-      const saved = await $.store.get(LIMITS)
-      if (isLimitList(saved)) {
-        snap.limits = saved
-        snap.isLimitsStale = true
-      }
-    }
-    await update($, snapshot, () => snap)
-    await refreshLimits($)
-    await measureCompaction($)
-
-    // What it had cost when the mod first saw it: where a session begun on an earlier day counts from.
-    if ((await read($, seenUsd)) === null && usage.cost) {
-      const usd = usage.cost.usd
-      await update($, seenUsd, () => usd)
-    }
-    await pruneLedger($)
-    await account($, usage.cost?.usd)
-    await refreshLedger($)
-    const stored = toSettings(await $.store.get(SETTINGS))
-    await update($, settings, () => stored)
-    // Each surface has its own default; a reload keeps what this session already chose.
-    const where: StartSurface = e.surface === 'terminal' ? 'terminal' : 'desktop'
-    await update($, isHidden, h => h ?? !stored.startShown[where])
+    where = e.surface === 'terminal' ? 'terminal' : 'desktop'
+    await openSession($, where)
 
     // Once a minute: redraw so the reset countdowns stay current, and pick up other sessions' spend and limits.
     tick?.cancel()
@@ -962,9 +998,17 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // A /clear, /resume or /branch swaps the session under a running process.
+  on('session.load', async ($, e, next) => {
+    const loaded = await next(e)
+    if (loaded.skip === undefined) await openSession($, where)
+    return loaded
+  }).catch(($, e, next) => next(e))
+
   on('session.measure', async ($, e, next) => {
+    if (await isUnopened($)) await openSession($, where)
     const prev = await read($, snapshot)
-    const snap = {
+    const snap: Snapshot = {
       ...toSnapshot(e),
       startedAt: prev?.startedAt,
       compactWindow: prev?.compactWindow,
@@ -973,7 +1017,9 @@ export const register: Register = on => {
     // Only a reading this session has not reported before is news: a measure for another reason
     // repeats the old one, which must not replace a newer one from another session.
     const isNews = snap.limits.length > 0 && !sameLimits(prev?.ownLimits, snap.limits)
+    const isCurrent = snap.limits.length > 0 && (isNews || sameLimits(prev?.limits, snap.limits))
     snap.ownLimits = isNews ? snap.limits : prev?.ownLimits
+    snap.limitsAt = isCurrent ? await $.clock.now() : prev?.limitsAt
     if (isNews) await $.store.set(LIMITS, snap.limits)
     else {
       snap.limits = prev?.limits ?? []
@@ -989,6 +1035,9 @@ export const register: Register = on => {
   })
 
   on('turn.start', async ($, e, next) => {
+    // A subagent's run is part of the main turn, whose cost goes on from where it began.
+    if (e.agentId !== undefined) return next(e)
+    if (await isUnopened($)) await openSession($, where)
     const usd = (await read($, snapshot))?.sessionUsd ?? null
     await update($, turn, () => ({ startUsd: usd, usd }))
     return next(e)
@@ -1000,6 +1049,7 @@ export const register: Register = on => {
 
     const sentAt = await $.clock.now()
     let firstAt: number | undefined
+    let hasToken = false
     let count = 0
     let shownAt = 0
     let shown: number | undefined
@@ -1009,9 +1059,14 @@ export const register: Register = on => {
         const now = await $.clock.now()
         if (firstAt === undefined) {
           firstAt = now
-          const ttftMs = now - sentAt
           // The last response's speed stays up until this one has a reading of its own.
-          await update($, stream, s => ({ ...s, isStreaming: true, live: undefined, ttftMs }))
+          await update($, stream, s => ({ ...s, isStreaming: true, live: undefined }))
+        }
+        // The stream opens with an envelope, before the model has written anything.
+        if (!hasToken && isToken(chunk.kind)) {
+          hasToken = true
+          const ttftMs = now - sentAt
+          await update($, stream, s => ({ ...s, ttftMs }))
         }
         if (chunk.kind === 'text' || chunk.kind === 'thinking') count += roughTokens(chunk.text)
         else if (chunk.kind === 'input') count += roughTokens(chunk.json)
@@ -1025,6 +1080,7 @@ export const register: Register = on => {
             isStreaming: false,
             live: undefined,
             last: u && secs > 0.2 ? u.output_tokens / secs : s.last,
+            heardAt: u ? now : s.heardAt,
             cacheHit: total > 0 ? (cached / total) * 100 : s.cacheHit,
           }))
           continue
@@ -1230,9 +1286,12 @@ export const register: Register = on => {
             canForecast: false,
             note: ctxTokens === undefined ? undefined : `${tokens(ctxTokens)} / ${tokens(snap.contextWindow)}`,
           }
+    const flow = await read($, stream)
+    // Each response carries the limits, though only a moved one is measured.
+    const readAt = Math.max(snap.limitsAt ?? t, flow.heardAt ?? 0)
     const gauges: Gauge[] = [
       ...(show.ctx ? [ctx] : []),
-      ...snap.limits.filter(l => show[describe(l.kind, w).part]).map(l => toGauge(l, t, w, snap.isLimitsStale)),
+      ...snap.limits.filter(l => show[describe(l.kind, w).part]).map(l => toGauge(l, t, w, snap.isLimitsStale, readAt)),
     ]
 
     // A window set to run out before it resets reads as a warning even at a low level.
@@ -1266,11 +1325,12 @@ export const register: Register = on => {
 
     // Spend and speed, each a tile: its first figure leads, the rest share the second line.
     const book = await read($, ledger)
-    const flow = await read($, stream)
     const spent = await read($, turn)
     const today = dayKey(t)
     const sessionUsd = snap.sessionUsd ?? 0
-    const hours = snap.startedAt === undefined ? 0 : (t - snap.startedAt) / HOUR
+    // Since the session was opened here: a resumed one's earlier cost and time away stay out.
+    const opened = await read($, bound)
+    const hours = opened === null ? 0 : (t - opened.at) / HOUR
     const spend: Figure[] = []
     if (show.session)
       spend.push({ key: 'session', text: money(sessionUsd), color: palette.accent, label: w.sessionLabel })
@@ -1287,7 +1347,7 @@ export const register: Register = on => {
       })
     if (show.turn && spent.usd !== null && spent.startUsd !== null)
       spend.push({ key: 'turn', text: w.turn(money(Math.max(0, spent.usd - spent.startUsd))) })
-    if (show.rate && hours > 1 / 60) spend.push({ key: 'rate', text: w.rate(money(sessionUsd / hours)) })
+    if (show.rate && hours > 1 / 60) spend.push({ key: 'rate', text: w.rate(money(Math.max(0, sessionUsd - (opened?.usd ?? 0)) / hours)) })
 
     const speedNow = flow.isStreaming ? (flow.live ?? flow.last) : flow.last
     const speed: Figure[] = []
