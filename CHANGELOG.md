@@ -4,6 +4,16 @@ English | [简体中文](CHANGELOG.zh-CN.md)
 
 Every release is also on the [GitHub releases page](https://github.com/shiqkuangsan/claude-mod-usage-statusbar/releases). Update an installed copy with `claude plugin update usage-rings@claude-mod-usage-statusbar`, then `/reload-plugins` or a new session.
 
+## 0.10.1 (2026-12-29)
+
+the fixes from upstream's 0.9.1:
+
+- fixed: after `/clear`, or `/resume` in a running process, today's and this month's spend left out the first turn, and the theme, language, layout and other settings went back to the defaults until a new process. The band now sets itself up again for the new session.
+- fixed: the cost of a turn started over whenever a subagent began.
+- fixed: the forecast of an idle session drifted later by the minute. It now keeps to the rate at the last reading, and goes after 10 minutes without a response.
+- fixed: time to first token stopped at the stream's opening envelope, before the model had written anything.
+- fixed: spend per hour of a resumed session was spread over the time it was away. It now covers the time since the session was opened.
+
 ## 0.10.0 (2026-12-28)
 
 - new layout `line`, the lowest one that still names everything: small rings with the percentage and the reset time beside them, and spend and speed on the same row (`ctx 35% 162k left`, `5h 14% 26m`). switch with `/rings mode line` or in `/rings settings`; beside a side panel, spend and speed move to a second row.
