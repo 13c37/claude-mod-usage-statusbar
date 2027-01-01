@@ -4,6 +4,10 @@ English | [简体中文](CHANGELOG.zh-CN.md)
 
 Every release is also on the [GitHub releases page](https://github.com/shiqkuangsan/claude-mod-usage-statusbar/releases). Update an installed copy with `claude plugin update usage-rings@claude-mod-usage-statusbar`, then `/reload-plugins` or a new session.
 
+## 0.10.3 (2027-01-01)
+
+- fixed: in the `line` layout spend starts right under the context ring instead of a few pixels further in, and the band keeps the same space at the left and the right.
+
 ## 0.10.2 (2027-01-01)
 
 the `line` layout in narrow windows and new sessions:

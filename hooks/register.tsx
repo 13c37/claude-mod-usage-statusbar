@@ -901,7 +901,10 @@ const tilesWidth = (tiles: { hasRing: boolean; title: string; below: string }[])
 // The same for the line layout: a small ring, and all of an item's text side by side.
 const LINE_RING_COLUMNS = 4
 // Kept free, as `%` and `m` run wider than the average letter: a row that is counted to fit never wraps.
-const LINE_SPARE_COLUMNS = 1.5
+const LINE_SPARE_COLUMNS = 2
+// The empty rim a small ring's frame keeps for its hover glow. Spend takes the same inset to start right
+// under the ring, and the right edge takes it so both sides of the band keep the same space.
+const LINE_RING_RIM = 0.4
 const lineWidth = (items: { hasRing: boolean; text: string }[]) =>
   items.reduce(
     (sum, x) => sum + (x.hasRing ? LINE_RING_COLUMNS : 0) + widthOf(x.text) * 0.85,
@@ -1461,7 +1464,7 @@ export const register: Register = on => {
         </Text>
       ))
       const band = isNarrow ? (
-        <Box flexDirection="column" rowGap={1} flexGrow={1} flexShrink={1}>
+        <Box flexDirection="column" rowGap={1} flexGrow={1} flexShrink={1} paddingRight={isLine ? LINE_RING_RIM : 0}>
           {isStacked ? (
             <Box key="rings" flexDirection="row" columnGap={2} alignItems="flex-start" justifyContent="space-between">
               {rings[0]}
@@ -1480,7 +1483,7 @@ export const register: Register = on => {
             flexWrap="wrap"
             columnGap={2}
             justifyContent="space-between"
-            paddingLeft={1}
+            paddingLeft={isLine ? LINE_RING_RIM : 1}
           >
             {cardLines}
           </Box>
@@ -1494,6 +1497,7 @@ export const register: Register = on => {
           justifyContent="space-between"
           flexGrow={1}
           flexShrink={1}
+          paddingRight={LINE_RING_RIM}
         >
           {rings}
           {cardLines}
