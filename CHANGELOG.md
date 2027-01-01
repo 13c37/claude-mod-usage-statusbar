@@ -4,6 +4,13 @@ English | [简体中文](CHANGELOG.zh-CN.md)
 
 Every release is also on the [GitHub releases page](https://github.com/shiqkuangsan/claude-mod-usage-statusbar/releases). Update an installed copy with `claude plugin update usage-rings@claude-mod-usage-statusbar`, then `/reload-plugins` or a new session.
 
+## 0.10.2 (2027-01-01)
+
+the `line` layout in narrow windows and new sessions:
+
+- fixed: with both side panels open the 7d ring wrapped alone to the left. context now keeps the left and the limits stack at the right, in line with each other; spend and speed stay on the bottom row.
+- changed: a new session shows the saved 5h and 7d readings all in grey with their reset time, instead of `last reading`, so it fits on one row in a half-width window. if it is still too wide, the reset times go before a second row is used. hovering a ring still says it is the last reading.
+
 ## 0.10.1 (2026-12-29)
 
 the fixes from upstream's 0.9.1:

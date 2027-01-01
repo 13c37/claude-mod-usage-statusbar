@@ -29,7 +29,7 @@ In the desktop app, point at a ring's colored arc and the arc lifts and glows. A
 | Layout | What it looks like |
 | --- | --- |
 | `tiles` (default) | Each ring with a two-line label: the name, then the forecast when there is one, else the reset time. Spend and speed are a tile each: the first figure on top, the rest below. Sized to sit in one row beside the desktop prompt box; when it does not fit (a side panel is open), the rings spread over the width and spend and speed share one small line under them. |
-| `line` | one low row: small rings with the name, the percentage and the reset time beside them, then spend and speed (`ctx 35% 162k left`). when it does not fit, spend and speed move to a second row. |
+| `line` | one low row: small rings with the name, the percentage and the reset time beside them, then spend and speed (`ctx 35% 162k left`). when it does not fit, spend and speed move to a second row; narrower still, the limits stack at the right. |
 | `minimal` | Rings and the leading spend and speed figures only. |
 
 ## Settings
@@ -83,7 +83,7 @@ Requires Claude Code 2.1.287 or later.
 - The live speed is an estimate from the characters streamed (about four per token, one per CJK character); thinking the interface does not show is not counted until the response ends. The figure after a response ends uses the token count the API reports. Subagents' responses are left out.
 - The forecast uses the average rate from the window's start to the last reading, and appears once 5% of the window has gone by. After 10 minutes without a response the reading is too old to forecast from, and the forecast goes until the next one.
 - Spend per hour covers the time since the session was opened in this process: a resumed session's earlier cost and the time it was away stay out. Time to first token runs to the first piece the model writes, thinking included.
-- A fresh session shows the last saved rate-limit reading until its first response arrives, grey and marked `last reading`, with no pace tick or forecast; context shows `–` until then.
+- A fresh session shows the last saved rate-limit reading until its first response arrives, grey and marked `last reading` (the `line` layout shows the reset time in grey instead), with no pace tick or forecast; context shows `–` until then.
 - The mod cannot tell Claude accounts apart: Claude Code tells a mod which account is signed in only when an organization's managed settings enable that mod. Sessions that share one config folder (`~/.claude`) share their totals and the saved rate-limit reading, whichever account each is signed in to. So with several accounts in the desktop app on one config folder, today's and this month's spend add up every account's. The 5h and 7d rings follow whichever session responded last, so they can show another account's limits; only session spend is always the session's own account. To keep the totals and limits apart, give each account its own `CLAUDE_CONFIG_DIR`; to see one session alone, `/rings scope session`.
 - With auto-compact off, or before the first reading of the auto-compact window, ctx measures against the model's window.
 

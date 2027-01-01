@@ -4,6 +4,13 @@
 
 每个版本也发布在 [GitHub releases 页面](https://github.com/shiqkuangsan/claude-mod-usage-statusbar/releases)。已安装的用户运行 `claude plugin update usage-rings@claude-mod-usage-statusbar` 更新，然后执行 `/reload-plugins` 或开新会话。
 
+## 0.10.2 (2027-01-01)
+
+`line` 布局在窄窗口和新会话里的改进：
+
+- 修复：两侧面板都打开时，7d 圆环会单独折到左边。现在上下文留在左侧，各个限额在右侧上下对齐排列，花费和速度仍在最下面一行。
+- 变更：新会话里上次保存的 5h 和 7d 读数整体显示为灰色并带重置时间，不再写 `上次读数`，半宽窗口里也能放进一行。仍然放不下时，先省去重置时间，再用第二行。鼠标悬停在圆环上仍会提示这是上次读数。
+
 ## 0.10.1 (2026-12-29)
 
 合入上游 0.9.1 的修复：
