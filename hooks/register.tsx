@@ -900,10 +900,12 @@ const tilesWidth = (tiles: { hasRing: boolean; title: string; below: string }[])
   )
 // The same for the line layout: a small ring, and all of an item's text side by side.
 const LINE_RING_COLUMNS = 4
+// Kept free, as `%` and `m` run wider than the average letter: a row that is counted to fit never wraps.
+const LINE_SPARE_COLUMNS = 1.5
 const lineWidth = (items: { hasRing: boolean; text: string }[]) =>
   items.reduce(
     (sum, x) => sum + (x.hasRing ? LINE_RING_COLUMNS : 0) + widthOf(x.text) * 0.85,
-    2 * Math.max(0, items.length - 1),
+    LINE_SPARE_COLUMNS + 2 * Math.max(0, items.length - 1),
   )
 const padTo = (text: string, columns: number) => text + ' '.repeat(Math.max(0, columns - widthOf(text)))
 
@@ -1315,6 +1317,9 @@ export const register: Register = on => {
     // A tile's second line: the forecast when the window is set to run out, else the reset time;
     // a saved reading says so instead.
     const secondLine = (g: Gauge): Figure | undefined => {
+      // In the line layout the grey says it is a saved reading; its reset time still holds.
+      if (g.isStale && isLine && e.surface !== 'terminal')
+        return show.resets && g.reset ? { key: `${g.key}-2`, text: g.reset, isDim: true } : undefined
       if (g.isStale) return { key: `${g.key}-2`, text: w.stale, isDim: true }
       if (show.forecast && g.fullIn) return { key: `${g.key}-2`, text: w.full(g.fullIn), color: palette.warn }
       if (show.resets && g.reset) return { key: `${g.key}-2`, text: g.reset, isDim: true }
@@ -1366,8 +1371,21 @@ export const register: Register = on => {
     if (e.surface !== 'terminal' && 'Svg' in ui) {
       const { Svg } = ui
       const size = isLine ? 16 : isMinimal ? 28 : 32
+      // What the line layout comes to on one row, with or without spend and speed, and with or
+      // without the reset times of saved readings. Before the app has measured, it says 1.
+      const ringItems = (hasStaleResets: boolean) =>
+        gauges.map(g => ({
+          hasRing: true,
+          text: [g.label, pctText(g), g.isStale && !hasStaleResets ? undefined : secondLine(g)?.text].filter(Boolean).join(' '),
+        }))
+      const cardItems = cards.map(card => ({ hasRing: false, text: card.map(f => f.short ?? f.text).join(' · ') }))
+      const isMeasured = e.props.bodyColumns > 1
+      const fitsLine = (items: { hasRing: boolean; text: string }[]) => !isMeasured || e.props.bodyColumns >= lineWidth(items)
+      // A new session stays on one row by leaving out the saved readings' reset times, if that is enough.
+      const dropsStaleResets =
+        isLine && !fitsLine([...ringItems(true), ...cardItems]) && fitsLine([...ringItems(false), ...cardItems])
       const rings = gauges.map(g => {
-        const below = secondLine(g)
+        const below = dropsStaleResets && g.isStale ? undefined : secondLine(g)
         const svg = (
           <Svg
             source={ring(g.percent, colorOf(g), palette, {
@@ -1388,7 +1406,7 @@ export const register: Register = on => {
             <Box key={g.key} flexDirection="row" gap={1} alignItems="center">
               {svg}
               <Text tabular>
-                <Text weight="semibold">{`${g.label} ${pctText(g)}`}</Text>
+                <Text weight="semibold" dimColor={colorOf(g) === MUTED}>{`${g.label} ${pctText(g)}`}</Text>
                 {below ? <Text color={below.color} dimColor={below.isDim}>{` ${below.text}`}</Text> : null}
               </Text>
             </Box>
@@ -1408,22 +1426,16 @@ export const register: Register = on => {
         )
       })
       // Too narrow for one row (a side panel is open): the rings spread over the first row, and
-      // spend and speed share one small line under them. Before the app has measured, it says 1.
+      // spend and speed share one small line under them.
       const isNarrow =
         !isMinimal &&
         gauges.length > 0 &&
         cards.length > 0 &&
-        e.props.bodyColumns > 1 &&
-        e.props.bodyColumns <
-          (isLine
-            ? lineWidth([
-                ...gauges.map(g => ({
-                  hasRing: true,
-                  text: [g.label, pctText(g), secondLine(g)?.text].filter(Boolean).join(' '),
-                })),
-                ...cards.map(card => ({ hasRing: false, text: card.map(f => f.short ?? f.text).join(' · ') })),
-              ])
-            : tilesWidth([
+        isMeasured &&
+        (isLine
+          ? !fitsLine([...ringItems(!dropsStaleResets), ...cardItems])
+          : e.props.bodyColumns <
+            tilesWidth([
                 ...gauges.map(g => ({ hasRing: true, title: g.label, below: secondLine(g)?.text ?? '' })),
                 ...cards.map(([lead, ...rest]) => ({
                   hasRing: false,
@@ -1431,6 +1443,9 @@ export const register: Register = on => {
                   below: rest.map(f => f.text).join(' · '),
                 })),
               ]))
+      // Narrower still, the rings do not fit on a row either: context keeps the left, and the limits
+      // stack at the right, in line with each other, instead of wrapping under it.
+      const isStacked = isNarrow && isLine && show.ctx && gauges.length > 2 && !fitsLine(ringItems(true))
       // Spend and speed on one line each; the line layout has no room to name the session's figure.
       const cardLines = cards.map(card => (
         <Text key={`line-${card[0]?.key}`} size={isLine ? undefined : 'footnote'} tabular>
@@ -1447,9 +1462,18 @@ export const register: Register = on => {
       ))
       const band = isNarrow ? (
         <Box flexDirection="column" rowGap={1} flexGrow={1} flexShrink={1}>
-          <Box key="rings" flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={1} justifyContent="space-between">
-            {rings}
-          </Box>
+          {isStacked ? (
+            <Box key="rings" flexDirection="row" columnGap={2} alignItems="flex-start" justifyContent="space-between">
+              {rings[0]}
+              <Box key="limits" flexDirection="column" rowGap={1}>
+                {rings.slice(1)}
+              </Box>
+            </Box>
+          ) : (
+            <Box key="rings" flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={1} justifyContent="space-between">
+              {rings}
+            </Box>
+          )}
           <Box
             key="figures"
             flexDirection="row"

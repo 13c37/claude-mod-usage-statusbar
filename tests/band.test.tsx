@@ -638,6 +638,58 @@ test('narrow: the rings keep a row and spend shares one line under them', async 
   expect(await (await at(48)).find({ type: 'Text', text: line })).toBe(undefined)
 })
 
+test('line: beside a side panel the limits stack at the right, in line with each other', async ($, on) => {
+  await start($, on)
+  await $.command.run(rings('mode line'))
+  const at = (bodyColumns: number) =>
+    $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns }, surface: 'desktop' })
+  const stacks = async (ui: Awaited<ReturnType<typeof at>>) =>
+    (await ui.findAll({ type: 'Box' })).filter(b => b.props.flexDirection === 'column' && b.props.flexGrow === undefined).length
+
+  // One row, or the rings on one and spend under them: nothing stacks.
+  for (const columns of [200, 75, 1]) {
+    const roomy = await at(columns)
+    expect(await stacks(roomy)).toBe(0)
+    await roomy.unmount()
+  }
+  // No room for the rings on a row: every ring and figure is still there, the limits in a column.
+  const tight = await at(42)
+  expect(await stacks(tight)).toBe(1)
+  expect(await ringCount(tight)).toBe(4)
+  expect((await tight.find({ type: 'Text', text: '5h 60% 4h22m' }))?.text).toBeTruthy()
+  expect((await tight.find({ type: 'Text', text: '$15.24 · today $15.24 · mo $15.24' }))?.text).toBeTruthy()
+  await tight.unmount()
+
+  // Without context there is nothing to keep at the left, so the rings wrap as before.
+  await $.command.run(rings('hide ctx'))
+  expect(await stacks(await at(30))).toBe(0)
+})
+
+test('line: a new session greys saved readings and drops their reset times before it takes a second row', async ($, on) => {
+  const store = new Map<string, unknown>([['limits', LIMITS]])
+  await ledgerSession($, on, store, { startedAt: NOW, usdAtStart: 0 })
+  await $.command.run(rings('mode line'))
+  const at = (bodyColumns: number) =>
+    $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns }, surface: 'desktop' })
+
+  const wide = await at(200)
+  expect((await wide.find({ type: 'Text', text: '5h 60% 4h22m' }))?.text).toBeTruthy()
+  expect((await wide.findAll({ type: 'Text', text: '5h 60%' })).some(x => x.props.dimColor === true)).toBe(true)
+  expect(await wide.find({ type: 'Text', text: /last reading/ })).toBe(undefined)
+  expect((await wide.findAll({ type: 'Svg' })).some(r => String(r.props.alt).includes('last reading'))).toBe(true)
+  await wide.unmount()
+
+  // With a fourth ring the full row comes to 84 columns, and to 70 without the reset times.
+  const tighter = await at(76)
+  expect(await tighter.find({ type: 'Text', text: /4h22m/ })).toBe(undefined)
+  expect((await tighter.find({ type: 'Text', text: '5h 60%' }))?.text).toBeTruthy()
+  await tighter.unmount()
+  // Two rows either way: the reset times come back.
+  const narrow = await at(60)
+  expect((await narrow.find({ type: 'Text', text: '5h 60% 4h22m' }))?.text).toBeTruthy()
+  await narrow.unmount()
+})
+
 const DAY_MS = 86_400_000
 
 // A process whose session can be swapped under it, as /clear and /resume do: session.start fires
