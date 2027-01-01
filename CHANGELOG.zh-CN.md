@@ -4,6 +4,10 @@
 
 每个版本也发布在 [GitHub releases 页面](https://github.com/shiqkuangsan/claude-mod-usage-statusbar/releases)。已安装的用户运行 `claude plugin update usage-rings@claude-mod-usage-statusbar` 更新，然后执行 `/reload-plugins` 或开新会话。
 
+## 0.10.3 (2027-01-01)
+
+- 修复：`line` 布局里，花费现在与上方的上下文圆环左对齐，不再偏右几个像素；左右两侧的留白也一致了。
+
 ## 0.10.2 (2027-01-01)
 
 `line` 布局在窄窗口和新会话里的改进：
